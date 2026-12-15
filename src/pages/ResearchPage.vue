@@ -95,6 +95,14 @@ const projects: Project[] = [
     media: {type: 'video', src: '/projects/amp/unitree_g1_C17_-_run_change_direction_stageii.mp4'}
   },
   {
+    title: 'Cyberdog2 Pace Sim2Real',
+    description:
+      '使用 PACE 方法来做 Cyberdog2 的执行器参数辨识, 通过辨识出来的参数来提升仿真和真机之间的差距, 提升强化学习训练策略在真机上的性能.',
+    imageColor: 'linear-gradient(135deg, #7b4fbf 0%, #9b7fd4 50%, #c4b0e8 100%)',
+    link: '/projects/pace',
+    // media: {type: 'video', src: '/projects/luwu/hiking_in_the_wild_play.mp4'}
+  },
+  {
     title: 'Hiking in the Wild Cyberdog2',
     description:
       '复现人形机器人中的 Hiking in the Wild 项目到 Cyberdog2 的四足机器人视觉 Locomotion 控制, 通过强化学习和深度视觉来提升四足机器人的运动能力.',
