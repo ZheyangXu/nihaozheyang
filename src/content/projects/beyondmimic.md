@@ -340,9 +340,104 @@ $$
 
 </pre>
 
-## 训练结果
+## 六、本项目实现与实验
 
-## 关键指标
+在 Mjlab 中完整实现并跑通了 BeyondMimic 两阶段流程: 第一阶段为多动作并行的运动跟踪 RL (31 段秧歌参考动作), 第二阶段为自主实现的 CVAE + 状态-潜变量扩散模型 (含 DAgger 数据迭代与引导采样推理).
+
+### 6.1 第一阶段: 多动作运动跟踪 RL (Mjlab)
+
+- 任务: `Unitree-G1-Tracking-Multi-Priors` (G1, 29 DOF, 控制频率 50 Hz, `episode_length_s=10 s` = 500 步).
+- 参考动作: 31 段秧歌参考动作 (`src/assets/motions/g1/yangge/*.npz`, tracking 格式, 来自 30 段秧歌 + 1 段 `dance1_subject2`), 按权重分配到 13312 个并行环境 (7 段动作权重 2, 其余 1).
+- 多动作命令 `MultiMotionCommand`: 每个环境固定绑定一个动作; 自适应采样把参考动作划分为 1 s 区间, 按失败率 EMA (`adaptive_kernel_size=1`, `adaptive_lambda=0.8`, `adaptive_uniform_ratio=0.1`, `adaptive_alpha=0.001`) 调整采样概率.
+- PPO: 策略/价值网络 MLP 512-256-128 ELU + obs normalization; `num_steps_per_env=24`, 5 epochs, 4 mini-batches, `clip_param=0.2`, `gamma=0.99`, `lam=0.95`, `entropy_coef=0.005`, 自适应学习率 (`desired_kl=0.01`, 初始 1e-3), 高斯策略 `init_std=1.0`.
+- 训练过程: 共 23000 次迭代, 分 4 段续训 (`2026-10-03` / `10-17` / `10-21` / `10-22`, 最后一段 `yangge_multi/2026-10-22_21-14-25` 从 20000 续训到 23000, 约 3 h 23 min).
+- 导出: 31 个分动作 ONNX 策略 (`<motion>.onnx`) + 汇总 `policy.onnx`.
+
+**训练日志最终指标** (`2026-10-22_21-14-25`, 最后 50 次迭代均值):
+
+| 指标 | 数值 |
+| --- | ---: |
+| `Train/mean_reward` | 31.51 (末值 32.13) |
+| `Train/mean_episode_length` | 479.4 / 500 步 (约 9.6 s, 末值 489.6) |
+| `Metrics/motion/error_body_pos` | 0.079 m |
+| `Metrics/motion/error_body_rot` | 0.201 rad |
+| `Metrics/motion/error_anchor_pos` | 0.330 m |
+| `Metrics/motion/error_anchor_rot` | 0.111 rad |
+| `Metrics/motion/error_joint_pos` | 0.840 rad |
+| `Episode_Reward/motion_body_pos` | 0.890 (满分 1.0) |
+| `Episode_Reward/motion_body_ori` | 0.735 |
+| `Episode_Reward/motion_body_lin_vel` | 0.774 |
+| `Episode_Reward/motion_body_ang_vel` | 0.619 |
+| `Episode_Termination/time_out` | 25.95 每迭代 |
+| `Episode_Termination/ee_body_pos` | 1.46 每迭代 |
+
+### 6.2 第二阶段: CVAE + 状态-潜变量扩散 (自实现)
+
+实现位于 `src/diffusion_prior/`:
+
+| 模块 | 文件 |
+| --- | --- |
+| 特征布局 / 切片 | `specs.py` (actor obs 160 维, critic 286 维, action 29, joint 29, body 30) |
+| 第一阶段策略 rollout 采集 | `collect.py` (支持 teacher / vae 策略, OU 动作噪声, 5 s episode 稳定性校验) |
+| DAgger 学生策略与数据采集 | `dagger.py` (25 Hz 学生控制, 50 Hz 环境, 教师动作标签 + 编码器 latent 标签) |
+| 离线 latent 标注 | `label.py` |
+| 运动特征 / 镜像 / 归一化 | `features.py`, `mirror.py`, `dataset.py` |
+| 模型 | `models/VAE.py` (CVAE), `models/LDM.py` (state-latent DiT), `models/diffusion.py` (DDPM/DDIM) |
+| 训练入口 | `train.py`, `config.py` |
+
+**CVAE (逐帧蒸馏第一阶段策略)**
+
+- 编码器输入 $c = [\psi, e_{\mathrm{anchor}}] \in \mathbb{R}^{67}$ (command 58 + anchor 误差 9), 输出 latent $z \in \mathbb{R}^{32}$.
+- 解码器输入 $[g, \mathcal{V}_{\mathrm{imu}}, \theta, \dot{\theta}, a_{\mathrm{last}}] \in \mathbb{R}^{96}$, 输出 29 维动作; 隐藏层 `[2048, 1024, 512]`.
+- 训练: DAgger 行为克隆 + KL 正则 ($\beta = 10^{-3}$), AdamW lr 1e-3, batch 4096, 200 epochs, 5% episode 作为验证集 (按 episode 划分避免帧泄漏), 约 2.8M 参数.
+
+**数据采集与 DAgger 迭代**
+
+- 原始 teacher 数据 (`data/traj_raw.h5`): 30 段秧歌, 每段 100 个 episode, 共 3000 episodes / 750,000 步, 采集耗时 255.2 s.
+- DAgger 4 轮 (`data/traj_dagger_r1..r4.h5`): 每轮 rollout 当前 CVAE 学生 (控制频率 25 Hz, 相对 50 Hz 环境每 2 步决策一次), 在访问状态上记录冻结 teacher 动作与编码器 latent; 每轮每段动作 25 个通过稳定性校验的 episode (30×25=750 episodes):
+
+| 轮次 | episodes | steps | 采集耗时 |
+| --- | ---: | ---: | ---: |
+| raw (teacher) | 3000 | 750,000 | 255.2 s |
+| DAgger r1 | 750 | 181,394 | 74.7 s |
+| DAgger r2 | 750 | 176,301 | 99.4 s |
+| DAgger r3 | 750 | 171,437 | 108.6 s |
+| DAgger r4 | 750 | 169,120 | 120.1 s |
+
+- 每次数据迭代后重新训练 VAE: `ckpt/vae.pt` (raw) $\rightarrow$ `vae_r1.pt` ... $\rightarrow$ `vae_r4.pt` (最终).
+- LDM 训练数据合并 5 份 h5, 采用矢状面镜像增强后共 12000 episodes / 1,448,650 帧 (25 Hz).
+
+**VAE 各轮验证指标** (200 epochs):
+
+| 模型 | best_epoch | val_recon_per_dim | val_R² |
+| --- | ---: | ---: | ---: |
+| `vae.pt` (raw) | 190 | 0.01245 | 0.9438 |
+| `vae_r1.pt` | 154 | 0.01548 | 0.9233 |
+| `vae_r2.pt` | 178 | 0.01439 | 0.9225 |
+| `vae_r3.pt` | 157 | 0.01767 | 0.9021 |
+| `vae_r4.pt` | 143 | 0.01890 | 0.8911 |
+
+> 随着 DAgger 轮次推进, 验证集来自学生自身访问的状态分布, 重建 $R^2$ 从 0.944 降至 0.891, 但逐维重建误差保持在 0.013–0.019 量级.
+
+**状态-潜变量扩散模型 (State-Latent DiT)**
+
+| 项目 | 配置 |
+| --- | --- |
+| 扩散对象 | 整段轨迹窗口的状态 token ($s \in \mathbb{R}^{99}$, 经重点投影 $P$ 强调根节点, $c=6$) + latent token ($z \in \mathbb{R}^{32}$), 每帧各一个 token |
+| 窗口 | history $N=4$, horizon $H=16$, 当前帧 1 帧, 共 21 帧 (25 Hz 下 0.84 s) |
+| 网络 | Transformer, d=512, 8 heads, 6 layers, 约 19.7M 参数; 每个 token 独立去噪步, 支持前缀 inpainting |
+| 训练 | 预测干净轨迹, 1000 个扩散步, AdamW lr 1e-4, weight_decay 1e-3, batch 512, rollout EMA ($\gamma_{\max}=0.9999$), 计划 1000 epochs; 训练数据 12000 episodes / 1,448,650 帧 |
+| 推理 | DDIM 20 步采样; 25 Hz 下从噪声轨迹去噪, 解码当前 latent 得动作; 可在去噪步中注入任务成本梯度做分类器/引导推理 |
+| 产物 | `ckpt/vae_r4.pt`, `ckpt/ldm.pt`, `ckpt/ldm.ema.pt` |
+
+**LDM 当前训练状态**: checkpoint `ckpt/ldm.pt` 保存于 epoch 2 / step 6726, 验证 `val_loss = 0.3897` (state 0.1661, latent 0.2236); 训练配置上限为 1000 epochs, 后续将继续训练.
+
+### 6.3 部署
+
+- 第一阶段策略已在 Unitree G1 真机上部署 (与朋友合作执行), 成功执行狗熊哆嗦毛等秧歌舞蹈动作, 见顶部真机视频.
+- 第二阶段已完成模型实现、引导推理流程与 sim2sim 验证 (见顶部 stage2 sim2sim 视频); 尚未进行真机部署.
+
+### 6.4 训练曲线
 
 ![alt text](../public/projects/beyondmimic/P2_scalars_mean_episode_length.png)
 

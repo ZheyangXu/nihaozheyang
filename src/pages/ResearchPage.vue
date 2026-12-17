@@ -119,6 +119,15 @@ const projects: Project[] = [
     media: {type: 'video', src: '/projects/luwu/cyberdog2-flat.mp4'}
   },
   {
+    title: '带感知的人形机器人运控',
+    description:
+      'AME + PHP + Hiking in the Wild.',
+    imageColor: 'linear-gradient(135deg, #e8734a 0%, #f59e6b 50%, #f7c9a8 100%)',
+    link: '/projects/humanoid_parkour',
+    media: {type: 'video', src: '/public/projects/humanoid_parkour/instinct-demo2.mp4'}
+  },
+
+  {
     title: ' PID-DE-MPC',
     description:
       '通过 PID 事件驱动触发的减少 MPC 中的 QP 求解次数, 来提升 MPC 的运行速度. 同时通过抗扰动模块来提升机器人的抗扰动能力.',
