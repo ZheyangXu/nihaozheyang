@@ -131,3 +131,70 @@ $$
 \end{algorithm}
 \end{document}
 </pre>
+
+## 五、本项目实现与实验 (Smp-Yangge-G1)
+
+在 Mjlab/Mimic 中实现并注册了秧歌舞蹈跟踪任务 `Smp-Yangge-G1`, 将 SMP 风格奖励与 tracking MDP 结合, 完整跑通"扩散模型预训练 $\rightarrow$ PPO 策略训练 $\rightarrow$ sim2sim $\rightarrow$ 真机部署"流程.
+
+### 5.1 任务设置
+
+| 项目 | 配置 |
+| --- | --- |
+| 参考动作 | 30 段秧歌参考动作 (`datasets/motions/yangge/*.npz`, tracking 格式, 50 fps, 由原始 30 fps CSV 插值生成) |
+| 并行环境 | 12288 envs; 每个环境固定分配给一个动作, 按 `motion_weights.yaml` 权重用最大余数法分配 (6 段动作权重 2, 其余为 1) |
+| Episode | 20 s (1000 步, 50 Hz); 多数秧歌动作时长 4.9–11.9 s |
+| 策略/价值网络 | MLP 512-256-128, ELU, 观测归一化; 高斯策略, `init_std=0.3` (固定不学习) |
+| PPO | `num_steps_per_env=24`, 5 epochs, 4 mini-batches, `clip_param=0.2`, `gamma=0.99`, `lam=0.95`, 自适应学习率 (`desired_kl=0.01`, 初始 1e-3) |
+| 观测 | Actor 160 维: command(58) + anchor 位置(3)/朝向(6) + IMU 线速度(3)/角速度(3) + 关节位置(29)/速度(29) + 上一动作(29); critic 额外包含 `body_pos`, `body_ori` |
+| 动作 | 29 个关节的位置设定点 (与 tracking 任务一致) |
+| 终止条件 | `anchor_pos` (0.25), `anchor_ori` (0.8), `ee_body_pos` (0.25), `self_collision`, `time_out` |
+| 初始化 | 参考动作 RSI (从所属舞蹈采样帧 reset), 并用该动作前 `W=10` 帧参考数据预热 SMP 特征缓冲; 本任务关闭 GSI |
+
+### 5.2 SMP 奖励与多动作命令
+
+奖励采用论文的**加法**形式:
+
+$$
+r_t = w^{\mathrm{prior}} r_t^{\mathrm{smp}} + w^{g} r_t^{g} + r^{\mathrm{reg}}
+$$
+
+- $w^{\mathrm{prior}} = 1.0$, $w^{g} = 1.0$, $\mathbf{w}_s = 1.0$; 扩散时间步集合 $\mathbb{K} = \{8, 15, 22\}$, 每个时间步的 SDS 误差使用运行均值归一化 (`DiffNormalizer`), 保证 $r_t^{\mathrm{smp}} \in (0, 1]$.
+- 6 项 tracking 奖励: anchor 位置(0.5, std 0.3)/朝向(0.5, std 0.4), body 位置(1.0, std 0.3)/朝向(1.0, std 0.4)/线速度(1.0, std 1.0)/角速度(1.0, std 3.14); 正则项 `action_rate_l2=-0.1`, `joint_limit=-10.0`.
+- `MultiMotionCommand`: 复用 mjlab tracking MDP 接口, 支持多动作环境分配 (largest-remainder)、每个动作独立的自适应失败区间采样 (`sampling_mode="adaptive"`), 以及 `prime_smp_buffer` 在 reset 时按所属动作的真实历史帧预热特征窗.
+
+### 5.3 扩散模型预训练
+
+在 30 段秧歌 window 数据 (`datasets/npz/yangge`, 共 10184 个 `(10, 59)` 窗口) 上以 DDPM $\epsilon$-prediction 训练 DiT 去噪器, L1 损失, 每个样本 10 组 `(t, ε)` 采样:
+
+| 项目 | 配置 |
+| --- | --- |
+| 模型 | DiT-style Transformer, d_model 128, 4 heads, 3 layers, adaLN-single, SwiGLU, 约 962,738 参数 |
+| 输入 | 窗口 `W=10`, 特征维 59 (根节点局部线/角速度, 关节局部旋转/速度, 末端执行器局部 3D 位置) |
+| 扩散 | `num_timesteps=50`, 训练 epochs 10000, batch 1024, AdamW lr 3e-4, weight_decay 1e-4 |
+| 训练耗时 | 约 1 h 58 min (2026-10-18 22:29 $\rightarrow$ 2026-10-19 00:27, 单卡) |
+| 收敛 | 训练 L1 loss: $0.855 \rightarrow 0.048$ |
+| 产物 | `logs/pretrain/pretrain/20261018_222952/pretrained.pt` (加载到 SMP 奖励) |
+
+### 5.4 PPO 策略训练与结果
+
+训练日志: `logs/rsl_rl/smp_yangge_g1/2026-10-19_00-58-51_smp_yangge_g1`, 共 15008 次迭代 (0–15007), 12288 envs, 约 15 h 51 min (2026-10-19 00:58 $\rightarrow$ 16:49).
+
+| 指标 (最后 50 迭代均值) | 数值 |
+| --- | ---: |
+| `Train/mean_reward` | 30.83 (末值 36.95, 峰值 44.68) |
+| `Train/mean_episode_length` | 429.7 步 (末值 512.9 步, 约 10.3 s) |
+| `Episode_Reward/smp_prior` | 0.210 (峰值 0.257) |
+| `Metrics/motion/error_anchor_pos` | 0.187 m (末值 0.184 m) |
+| `Metrics/motion/error_body_pos` | 0.121 m (末值 0.108 m) |
+| `Metrics/motion/error_body_rot` | 0.340 rad (末值 0.324 rad) |
+| `Metrics/motion/error_body_lin_vel` | 0.500 m/s |
+| `Metrics/motion/error_body_ang_vel` | 2.116 rad/s |
+| `Episode_Termination/time_out` | 8.68 (末值 9.63) 每迭代 |
+| `Episode_Termination/self_collision` | 16.84 (末值 15.83) 每迭代 |
+
+> 说明: `Train/mean_episode_length` 低于 1000 步上限是因为部分回合被 `self_collision`/`ee_body_pos` 等终止条件提前结束; 训练后期 `smp_prior` 奖励稳定在 0.21 左右, 锚点/身体位置误差分别降至 0.19 m / 0.12 m. 末值取最后一次迭代, 均值取最后 50 次迭代.
+
+### 5.5 部署
+
+- **Sim2sim**: 在 MuJoCo sim2sim 环境中验证 6 段展示动作 (跺颤步, 狗熊哆嗦毛, 浪子踢球, 闪身步, 提背鼓, 摇头晃脑), 见顶部 sim2sim 视频.
+- **真机**: 在 Unitree G1 上完成策略部署 (与朋友合作执行), 成功复现闪身步动作, 见顶部真机视频.

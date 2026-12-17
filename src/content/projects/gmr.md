@@ -1,70 +1,72 @@
-# GVHMR+GMR 重定向
+# GVHMR + GMR 重定向 (Unitree G1)
 
-## 演示视频
+## 项目概述
 
-### 秧歌
+将单目秧歌视频转换为 Unitree G1 人形机器人可用的参考运动数据：
 
-流程: 下载视频 -> GVHMR 估计人体运动 -> GMR 重定向到 Unitree G1 -> 生成视频
+单目视频 -> GVHMR 恢复世界系人体运动 -> GMR 重定向到 Unitree G1 -> 参考动作数据 (npz) + 可视化视频
+
+
+- 覆盖 **30 段秧歌舞蹈**（跺颤步、闪身步、车水步、狗熊哆嗦毛、浪子踢球等，中文名见附录表）。
+- GVHMR 输出 30 组结果（每组包含 `0_input_video.mp4`、`1_incam.mp4`、`2_global.mp4`、`3_incam_global_horiz.mp4` 以及 `hmr4d_results.pt`）。
+- GMR 同时渲染 Unitree G1 与 Unitree R1 两个平台，每个平台 30 段视频；本文档只展示 **G1** 的部分（文件名以 `unitree_g1_` 开头，对应本地 `gmr-<name>.mp4`）。
+- G1 参考动作数据：30 段动作，50 fps，单段 135–835 帧（2.7–16.7 s），合计 10454 帧 / 209.1 s，转换为 tracking 格式 `.npz` 后用于人形运动跟踪 (BeyondMimic) 与 SMP 任务。
+- 目前没有动作捕捉真值对比数据，因此本文档以视频结果与动作规模统计为主。
+
+## 演示视频（已有展示）
 
 <div class="video-grid">
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gvhmr-duochanbu.mp4"></video>
-<figcaption>跺颤步</figcaption>
+<figcaption>跺颤步 · GVHMR 人体运动恢复</figcaption>
 </figure>
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gmr-duochanbu.mp4"></video>
-<figcaption>跺颤步</figcaption>
+<figcaption>跺颤步 · GMR 重定向到 Unitree G1</figcaption>
 </figure>
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gvhmr-gouxiongduosuomao.mp4"></video>
-<figcaption>狗熊哆嗦毛</figcaption>
+<figcaption>狗熊哆嗦毛 · GVHMR 人体运动恢复</figcaption>
 </figure>
-
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gmr-gouxiongduosuomao.mp4"></video>
-<figcaption>狗熊哆嗦毛</figcaption>
+<figcaption>狗熊哆嗦毛 · GMR 重定向到 Unitree G1</figcaption>
 </figure>
-
-<!-- <figure>
-<video width="100%" controls src="../public/projects/retarget/gvhmr-langzitiqiu.mp4"></video>
-<figcaption>浪子踢球</figcaption>
-</figure>
-
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gvhmr-langzitiqiu.mp4"></video>
-<figcaption>浪子踢球</figcaption>
-</figure> -->
-
+<figcaption>浪子踢球 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-langzitiqiu.mp4"></video>
+<figcaption>浪子踢球 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gvhmr-shanshenbu.mp4"></video>
-<figcaption>闪身步</figcaption>
+<figcaption>闪身步 · GVHMR 人体运动恢复</figcaption>
 </figure>
-
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gmr-shanshenbu.mp4"></video>
-<figcaption>闪身步</figcaption>
+<figcaption>闪身步 · GMR 重定向到 Unitree G1</figcaption>
 </figure>
-
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gvhmr-tibeigu.mp4"></video>
-<figcaption>提背鼓</figcaption>
+<figcaption>提背鼓 · GVHMR 人体运动恢复</figcaption>
 </figure>
-
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gmr-tibeigu.mp4"></video>
-<figcaption>提背鼓</figcaption>
+<figcaption>提背鼓 · GMR 重定向到 Unitree G1</figcaption>
 </figure>
-
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gvhmr-yaotouhuangnao.mp4"></video>
-<figcaption>摇头晃脑</figcaption>
+<figcaption>摇头晃脑 · GVHMR 人体运动恢复</figcaption>
 </figure>
-
 <figure>
 <video width="100%" controls src="../public/projects/retarget/gmr-yaotouhuangnao.mp4"></video>
-<figcaption>摇头晃脑</figcaption>
+<figcaption>摇头晃脑 · GMR 重定向到 Unitree G1</figcaption>
 </figure>
 </div>
+
+## 其他重定向演示
 
 ### 行走与奔跑
 
@@ -282,3 +284,255 @@ flowchart TD
     E --> F
     F --> G
 ```
+
+## 秧歌数据集统计 (30 段)
+
+| 舞蹈 (中文名) | 文件名 | 帧数 (50 fps) | 时长 (s) |
+| --- | --- | ---: | ---: |
+| 败式 | `baishi` | 322 | 6.4 |
+| 扁担式 | `biandanshi` | 182 | 3.6 |
+| 裁拳出腿败式 | `caiquanchutuibaishi` | 229 | 4.6 |
+| 抻鼓子 | `chenguzi` | 462 | 9.2 |
+| 车水步 | `cheshuibu` | 415 | 8.3 |
+| 大抡臂 | `dalunbi` | 322 | 6.4 |
+| 大起步 | `daqibu` | 835 | 16.7 |
+| 跺颤步 | `duochanbu` | 509 | 10.2 |
+| 飞机轮 | `feijielun` | 369 | 7.4 |
+| 风摆柳碎步 | `fengbailiusuibu` | 182 | 3.6 |
+| 分手倾拧 | `fenshouqingning` | 555 | 11.1 |
+| 狗熊哆嗦毛 | `gouxiongduosuomao` | 322 | 6.4 |
+| 挂鞭式 | `guabianshi` | 229 | 4.6 |
+| 浪子踢球 | `langzitiqiu` | 182 | 3.6 |
+| 老鹰展翅 | `laoyingzhanchi` | 462 | 9.2 |
+| 瞭望式划圆动律 | `liaowangshihuayuandonglv` | 602 | 12.0 |
+| 立扫堂并步转 | `lisaotangbingbuzhuan` | 275 | 5.5 |
+| 平抽手 | `pingchoushou` | 275 | 5.5 |
+| 平拧 | `pingning` | 509 | 10.2 |
+| 簸箕步 | `pojibu` | 135 | 2.7 |
+| 三点头 | `sandiantou` | 462 | 9.2 |
+| 闪身步 | `shanshenbu` | 275 | 5.5 |
+| 狮子回头 | `shizihuitou` | 229 | 4.6 |
+| 双抄花 | `shuangchaohua` | 229 | 4.6 |
+| 双手反叉腰 | `shuangshoufanchayao` | 275 | 5.5 |
+| 下穿拳倾拧 | `xiachuanquanqingning` | 322 | 6.4 |
+| 小抡臂 | `xiaolunbi` | 369 | 7.4 |
+| 斜塔位 | `xietawei` | 369 | 7.4 |
+| 腰中盘带 | `yaozhongpandai` | 322 | 6.4 |
+| 抓分手 | `zhuafenshou` | 229 | 4.6 |
+
+---
+
+## 附录：其余秧歌重定向视频
+
+以下为未在主展示区出现的 26 段秧歌舞蹈的 GVHMR 恢复与 GMR (G1) 重定向视频 (主展示区已展示: 跺颤步、狗熊哆嗦毛、浪子踢球、闪身步).
+
+<div class="video-grid">
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-baishi.mp4"></video>
+<figcaption>败式 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-baishi.mp4"></video>
+<figcaption>败式 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-biandanshi.mp4"></video>
+<figcaption>扁担式 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-biandanshi.mp4"></video>
+<figcaption>扁担式 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-caiquanchutuibaishi.mp4"></video>
+<figcaption>裁拳出腿败式 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-caiquanchutuibaishi.mp4"></video>
+<figcaption>裁拳出腿败式 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-chenguzi.mp4"></video>
+<figcaption>抻鼓子 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-chenguzi.mp4"></video>
+<figcaption>抻鼓子 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-cheshuibu.mp4"></video>
+<figcaption>车水步 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-cheshuibu.mp4"></video>
+<figcaption>车水步 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-dalunbi.mp4"></video>
+<figcaption>大抡臂 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-dalunbi.mp4"></video>
+<figcaption>大抡臂 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-daqibu.mp4"></video>
+<figcaption>大起步 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-daqibu.mp4"></video>
+<figcaption>大起步 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-feijielun.mp4"></video>
+<figcaption>飞机轮 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-feijielun.mp4"></video>
+<figcaption>飞机轮 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-fengbailiusuibu.mp4"></video>
+<figcaption>风摆柳碎步 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-fengbailiusuibu.mp4"></video>
+<figcaption>风摆柳碎步 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-fenshouqingning.mp4"></video>
+<figcaption>分手倾拧 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-fenshouqingning.mp4"></video>
+<figcaption>分手倾拧 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-guabianshi.mp4"></video>
+<figcaption>挂鞭式 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-guabianshi.mp4"></video>
+<figcaption>挂鞭式 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-laoyingzhanchi.mp4"></video>
+<figcaption>老鹰展翅 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-laoyingzhanchi.mp4"></video>
+<figcaption>老鹰展翅 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-liaowangshihuayuandonglv.mp4"></video>
+<figcaption>瞭望式划圆动律 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-liaowangshihuayuandonglv.mp4"></video>
+<figcaption>瞭望式划圆动律 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-lisaotangbingbuzhuan.mp4"></video>
+<figcaption>立扫堂并步转 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-lisaotangbingbuzhuan.mp4"></video>
+<figcaption>立扫堂并步转 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-pingchoushou.mp4"></video>
+<figcaption>平抽手 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-pingchoushou.mp4"></video>
+<figcaption>平抽手 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-pingning.mp4"></video>
+<figcaption>平拧 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-pingning.mp4"></video>
+<figcaption>平拧 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-pojibu.mp4"></video>
+<figcaption>簸箕步 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-pojibu.mp4"></video>
+<figcaption>簸箕步 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-sandiantou.mp4"></video>
+<figcaption>三点头 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-sandiantou.mp4"></video>
+<figcaption>三点头 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-shizihuitou.mp4"></video>
+<figcaption>狮子回头 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-shizihuitou.mp4"></video>
+<figcaption>狮子回头 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-shuangchaohua.mp4"></video>
+<figcaption>双抄花 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-shuangchaohua.mp4"></video>
+<figcaption>双抄花 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-shuangshoufanchayao.mp4"></video>
+<figcaption>双手反叉腰 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-shuangshoufanchayao.mp4"></video>
+<figcaption>双手反叉腰 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-xiachuanquanqingning.mp4"></video>
+<figcaption>下穿拳倾拧 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-xiachuanquanqingning.mp4"></video>
+<figcaption>下穿拳倾拧 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-xiaolunbi.mp4"></video>
+<figcaption>小抡臂 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-xiaolunbi.mp4"></video>
+<figcaption>小抡臂 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-xietawei.mp4"></video>
+<figcaption>斜塔位 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-xietawei.mp4"></video>
+<figcaption>斜塔位 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-yaozhongpandai.mp4"></video>
+<figcaption>腰中盘带 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-yaozhongpandai.mp4"></video>
+<figcaption>腰中盘带 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gvhmr-zhuafenshou.mp4"></video>
+<figcaption>抓分手 · GVHMR 人体运动恢复</figcaption>
+</figure>
+<figure>
+<video width="100%" controls src="../public/projects/retarget/gmr-zhuafenshou.mp4"></video>
+<figcaption>抓分手 · GMR 重定向到 Unitree G1</figcaption>
+</figure>
+</div>
