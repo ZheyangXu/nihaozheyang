@@ -61,3 +61,4 @@ jobs:
               sudo nginx -s reload || true
             fi
             sudo rm -rf /tmp/nihaozheyang_build || true
+            sudo chmod -R 666 /var/www/nihaozheyang
